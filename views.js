@@ -78,6 +78,7 @@ function viewList() {
   const bt = D.budget.total, st = budgetState(out, bt);
   const isCur = mk === curMonth();
   let h = `<div class="band">
+    <div class="band-top">${bookChip('on-band')}</div>
     <div class="band-nav">
       <button class="icon-btn" data-a="m-shift" data-v="-1" aria-label="上個月">${ICON.left}</button>
       <button class="band-month" data-a="m-pick">${monthLabel(mk)}</button>
@@ -177,7 +178,8 @@ function openSearch() {
 
 /* ============ 統計 ============ */
 function viewStats() {
-  let h = `<div class="page-head"><h1>統計</h1>${seg('s-mode', [['day', '日'], ['month', '月'], ['year', '年']], S.smode, 'seg-sm')}</div>`;
+  let h = `<div class="page-head"><h1>統計</h1>${seg('s-mode', [['day', '日'], ['month', '月'], ['year', '年']], S.smode, 'seg-sm')}</div>
+    <div class="book-row">${bookChip()}</div>`;
   h += S.smode === 'day' ? statDay() : S.smode === 'year' ? statYear() : statMonth();
   return h;
 }
@@ -318,7 +320,8 @@ function viewBudget() {
   const mk = S.bmonth, out = monthSpent(mk), bt = D.budget.total;
   const catB = D.budget.cats || {};
   const hasCat = Object.keys(catB).some(k => catB[k] > 0);
-  let h = `<div class="page-head"><h1>預算</h1><button class="chip-btn" data-a="b-edit">編輯預算</button></div>`;
+  let h = `<div class="page-head"><h1>預算</h1><button class="chip-btn" data-a="b-edit">編輯預算</button></div>
+    <div class="book-row">${bookChip()}</div>`;
   h += periodNav(monthLabel(mk), 'b-shift', `<button class="pn-label" data-a="b-pick">${monthLabel(mk)}</button>`);
   if (!bt && !hasCat) {
     return h + `<div class="empty"><div class="empty-ic">🎯</div><p>還沒有設定預算。</p><p class="muted">設定每月總預算或分類預算後，花費接近或超過時會提醒你。</p>
@@ -363,7 +366,7 @@ function viewBudget() {
 function openBudgetEditor() {
   const draft = { total: D.budget.total || '', alert: D.budget.alert || 80, cats: Object.assign({}, D.budget.cats) };
   pushScreen({
-    title: '編輯預算', static: true,
+    title: D.books.length > 1 ? '編輯預算（' + D.bk.name + '）' : '編輯預算', static: true,
     body: () => `<div class="form">
       <label class="fl">每月總預算（新台幣）<input class="inp" inputmode="decimal" id="b-total" value="${draft.total || ''}" placeholder="不設定就留白"></label>
       <label class="fl">提醒門檻<select class="inp" id="b-alert">${[70, 80, 90].map(v => `<option value="${v}" ${draft.alert === v ? 'selected' : ''}>用到 ${v}% 時提醒</option>`).join('')}</select></label>

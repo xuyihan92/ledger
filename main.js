@@ -44,6 +44,8 @@ const ACT = {
     if (v) { D.set.theme = v; save(); applyTheme(); renderAll(); }
   },
   'set-rec': () => openRecurringList(),
+  'book-pick': () => pickBook(),
+  'set-books': () => openBookManager(),
   'set-cats': () => openCatManager('out'),
   'set-pays': () => openPayManager(),
   'set-cur': () => openCurrencies(),

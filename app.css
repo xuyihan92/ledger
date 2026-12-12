@@ -117,11 +117,19 @@ button, .seg, #nav, .keypad, .pin-keys { -webkit-user-select: none; user-select:
 
 /* ============ 明細：帳本封面 ============ */
 .band {
-  margin: .75rem .75rem 0; padding: .5rem 1.1rem 1.1rem; border-radius: 18px;
+  margin: .75rem .75rem 0; padding: 0 1.1rem 1.1rem; border-radius: 18px;
   background: var(--band); color: var(--band-ink);
   background-image: repeating-linear-gradient(0deg, transparent 0 1.9rem, rgba(255, 255, 255, .045) 1.9rem calc(1.9rem + 1px));
 }
 .band-nav { display: flex; align-items: center; margin: 0 -.6rem .2rem; }
+.band-top { padding-top: .5rem; }
+.book-chip { position: relative; display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; padding: .3rem .8rem; border-radius: 999px; font-weight: 700; font-size: .92rem; background: var(--card); border: 1px solid var(--ring); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-chip.on-band { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .22); color: var(--band-ink); }
+.book-chip:active { filter: brightness(.92); }
+.bc-arrow { font-size: .75em; opacity: .8; }
+.bc-dot { position: absolute; top: .2rem; right: .25rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--warn); }
+.book-row { padding: .1rem 1rem .25rem; }
+.cur-tag { color: var(--accent) !important; font-weight: 700 !important; }
 .band-nav .icon-btn:active { background: rgba(255, 255, 255, .12); }
 .band-month { font-size: 1.1rem; font-weight: 700; padding: .3rem .4rem; }
 .chip-btn { font-size: .8rem; padding: .3rem .75rem; border-radius: 999px; border: 1px solid currentColor; opacity: .9; margin-right: .2rem; white-space: nowrap; }

@@ -16,26 +16,32 @@ function viewSettings() {
     ${srow('set-font', '🔠', '字體大小', fontName)}
     ${srow('set-theme', '🌗', '深色模式', themeName)}
   </section>
-  <section class="sgroup"><h4>記帳</h4>
+  <section class="sgroup"><h4>帳本</h4>
+    ${srow('book-pick', esc(D.bk.icon), '目前帳本', esc(D.bk.name))}
+    ${srow('set-books', '📚', '管理帳本（新增、改名、刪除）', D.books.length + ' 本')}
+  </section>
+  <section class="sgroup"><h4>「${esc(D.bk.name)}」的設定</h4>
     ${srow('set-rec', '🔁', '固定收支（自動記帳）', nRec ? nRec + ' 項' : '尚未設定')}
     ${srow('set-cats', '🗂️', '支出／收入分類', catsOfType('out').length + catsOfType('in').length + ' 個')}
     ${srow('set-pays', '💳', '付款方式', D.pays.filter(p => !p.hide).length + ' 種')}
-    ${srow('set-cur', '💱', '外幣匯率', nCur ? '已設定 ' + nCur + ' 種' : '尚未設定')}
     ${srow('b-edit', '🎯', '預算', D.budget.total ? '每月 ' + num(D.budget.total, 0) : '尚未設定')}
+  </section>
+  <section class="sgroup"><h4>全部帳本共用</h4>
+    ${srow('set-cur', '💱', '外幣匯率', nCur ? '已設定 ' + nCur + ' 種' : '尚未設定')}
   </section>
   <section class="sgroup"><h4>安全</h4>
     ${srow('set-lock', '🔒', '開啟 App 要輸入密碼', D.set.lock ? '已開啟' : '關閉')}
     ${D.set.lock ? srow('set-pin', '🔑', '變更密碼', '') : ''}
   </section>
   <section class="sgroup"><h4>資料</h4>
-    ${srow('set-csv', '📊', '匯出 Excel 檔（CSV）', '')}
-    ${srow('set-backup', '💾', '備份資料（存成檔案）', '')}
+    ${srow('set-csv', '📊', '匯出 Excel 檔（CSV）', D.books.length > 1 ? '目前帳本' : '')}
+    ${srow('set-backup', '💾', '備份資料（存成檔案）', D.books.length > 1 ? '全部帳本' : '')}
     ${srow('set-restore', '📂', '從備份檔還原', '')}
     ${srow('set-auto', '🕘', '自動備份紀錄', '每天 1 份')}
-    ${srow('set-clear', '🗑️', '清除所有記帳紀錄', '', 'danger-row')}
+    ${srow('set-clear', '🗑️', D.books.length > 1 ? '清除這本帳本的記帳紀錄' : '清除所有記帳紀錄', '', 'danger-row')}
   </section>
   <section class="sgroup"><h4>關於</h4>
-    <div class="about"><b>記帳</b> 1.0.2<br>資料只存在這支手機裡，不會上傳到網路。換手機前，請先用「備份資料」存一份檔案（可存到${BR ? ' Google 雲端硬碟' : '「檔案」App 或 iCloud 雲碟'}），到新手機再「從備份檔還原」。${!BR && IS_IOS ? '<br><br>iPhone 提醒：請固定從主畫面的「記帳」圖示開啟。用 Safari 分頁開的是另一份資料。' : ''}</div>
+    <div class="about"><b>記帳</b> 1.1.0<br>資料只存在這支手機裡，不會上傳到網路。換手機前，請先用「備份資料」存一份檔案（可存到${BR ? ' Google 雲端硬碟' : '「檔案」App 或 iCloud 雲碟'}），到新手機再「從備份檔還原」。${!BR && IS_IOS ? '<br><br>iPhone 提醒：請固定從主畫面的「記帳」圖示開啟。用 Safari 分頁開的是另一份資料。' : ''}</div>
   </section>`;
 }
 
@@ -236,7 +242,7 @@ function openRecurringEditor(r, tpl, listLayer) {
   const isNew = !r;
   const t0 = today();
   const f = r ? Object.assign({}, r) : {
-    id: uid(), type: (tpl && tpl.type) || 'out', name: tpl ? tpl.name : '', amt: '', cur: 'TWD', cat: tpl ? tpl.cat : '', pay: D.set.lastPay || 'cash',
+    id: uid(), type: (tpl && tpl.type) || 'out', name: tpl ? tpl.name : '', amt: '', cur: 'TWD', cat: tpl ? tpl.cat : '', pay: D.bk.lastPay || 'cash',
     unit: 'month', every: tpl ? tpl.every : 1, day: +t0.slice(8), start: t0, end: '', confirm: tpl ? tpl.confirm : false, on: true, last: ''
   };
   if (!f.cat || catOf(f.cat).type !== f.type || !D.cats.some(c => c.id === f.cat)) f.cat = firstCat(f.type);
@@ -444,10 +450,10 @@ async function exportCSV() {
   if (v === 'py') { a = (y - 1) + '-01-01'; b = (y - 1) + '-12-31'; label = (y - 1) + '年'; }
   const list = txRange(a, b);
   if (!list.length) { toast('這段期間沒有紀錄', 'warn'); return; }
-  saveFileOut('記帳_' + label + '.csv', 'text/csv', buildCSV(list));
+  saveFileOut('記帳_' + (D.books.length > 1 ? D.bk.name.replace(/[\\/:*?"<>|]/g, '') + '_' : '') + label + '.csv', 'text/csv', buildCSV(list));
 }
 function backupData() {
-  const payload = JSON.stringify({ app: 'family-ledger', v: 1, exportedAt: new Date().toISOString(), data: D }, null, 1);
+  const payload = JSON.stringify({ app: 'family-ledger', v: 2, exportedAt: new Date().toISOString(), data: ROOT }, null, 1);
   saveFileOut('記帳備份_' + today() + '.json', 'application/json', payload);
 }
 function restoreData() {
@@ -466,21 +472,40 @@ window.onFileOpened = async (text, srcLabel) => {
   let obj;
   try { obj = JSON.parse(text); } catch (e) { alertBox('這個檔案不是「記帳」App 的備份檔（無法讀取）。'); return; }
   const raw = obj && obj.data ? obj.data : obj;
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tx) || !Array.isArray(raw.cats)) { alertBox('這個檔案不是「記帳」App 的備份檔。'); return; }
-  const data = normalize(raw);           // 先清理，再顯示或使用
-  const n = data.tx.length;
-  const dates = data.tx.map(t => t.date).sort();
+  const okShape = raw && typeof raw === 'object' && (Array.isArray(raw.books) || (Array.isArray(raw.tx) && Array.isArray(raw.cats)));
+  if (!okShape) { alertBox('這個檔案不是「記帳」App 的備份檔。'); return; }
+  const data = normalize(raw);           // 先清理（舊版備份也會轉成新格式），再顯示或使用
+  const n = countTx(data);
+  const dates = [].concat(...data.books.map(b => b.tx.map(t => t.date))).sort();
   const wd = obj.exportedAt ? new Date(obj.exportedAt) : null;
   const when = wd && !isNaN(wd) ? wd.toLocaleString('zh-TW', { hour12: false }) : cleanText(srcLabel, 60);
-  const ok = await confirmBox(`備份檔有 <b>${n}</b> 筆紀錄${n ? `（${dates[0]}～${dates[n - 1]}）` : ''}${when ? `，建立於 ${esc(when)}` : ''}。<br><br>還原後會<b>取代</b>手機上目前的所有資料，確定要還原嗎？`, '還原', true, '從備份還原');
-  if (!ok) return;
-  const keepLock = { lock: D.set.lock, pinHash: D.set.pinHash, pinSalt: D.set.pinSalt, pinLen: D.set.pinLen, pinHint: D.set.pinHint };
-  D = data;
-  Object.assign(D.set, keepLock);     // 密碼沿用這支手機目前的設定
+  const names = data.books.map(b => `${esc(b.icon)} ${esc(b.name)}（${b.tx.length} 筆）`).join('<br>');
+  const how = await modal({
+    title: '從備份還原',
+    html: `<p>備份檔有 <b>${n}</b> 筆紀錄${n ? `（${dates[0]}～${dates[n - 1]}）` : ''}${when ? `，建立於 ${esc(when)}` : ''}。</p>
+      <p class="muted small">裡面的帳本：<br>${names}</p>
+      <p><b>取代全部資料</b>：手機上目前所有帳本都會被換掉。<br><b>加成新帳本</b>：保留目前的帳本，把備份裡的帳本另外加進來。</p>`,
+    buttons: [{ label: '取消', value: null }, { label: '加成新帳本', value: 'add' }, { label: '取代全部資料', value: 'replace', cls: 'danger' }]
+  });
+  if (!how) return;
+  if (how === 'replace') {
+    const keepLock = { lock: D.set.lock, pinHash: D.set.pinHash, pinSalt: D.set.pinSalt, pinLen: D.set.pinLen, pinHint: D.set.pinHint };
+    ROOT = data;
+    Object.assign(D.set, keepLock);     // 密碼沿用這支手機目前的設定
+  } else {
+    const ids = new Set(ROOT.books.map(b => b.id)), names0 = new Set(ROOT.books.map(b => b.name));
+    for (const b of data.books) {
+      if (ids.has(b.id)) b.id = uid();
+      if (names0.has(b.name)) b.name = (b.name + '（還原）').slice(0, 20);
+      ids.add(b.id); ROOT.books.push(b);
+    }
+    for (const c of data.curs) if (!curOf(c.code)) ROOT.curs.push(c);    // 補上沒有的幣別，已有的匯率不動
+    ROOT.cur = data.books[0].id;
+  }
   runRecurring(); save(); applyFont(); applyTheme();
   while (layers.length) closeLayer(layers[layers.length - 1]);
-  S.tab = 'list'; S.month = curMonth(); renderMain();
-  toast('已還原 ' + n + ' 筆紀錄');
+  S.tab = 'list'; S.month = curMonth(); S.pendAll = false; renderMain();
+  toast(how === 'replace' ? '已還原 ' + n + ' 筆紀錄' : '已加入 ' + data.books.length + ' 本帳本，目前在「' + esc(D.bk.name) + '」');
 };
 async function openAutoBackups() {
   const list = await listSnapshots();
@@ -492,7 +517,7 @@ async function openAutoBackups() {
   window.onFileOpened(txt, list.find(b => b.name === v).label);
 }
 async function clearAll() {
-  if (!(await confirmBox('這會刪除所有記帳紀錄和固定收支（分類、預算和設定會保留）。<br>建議先「備份資料」。', '繼續', true, '清除所有記帳紀錄'))) return;
+  if (!(await confirmBox(`這會刪除${D.books.length > 1 ? `「${esc(D.bk.name)}」這本帳本的` : '所有'}記帳紀錄和固定收支（分類、預算和設定會保留${D.books.length > 1 ? '，其他帳本不受影響' : ''}）。<br>建議先「備份資料」。`, '繼續', true, '清除記帳紀錄'))) return;
   if (!(await confirmBox('真的要清除嗎？這個動作無法復原。', '全部清除', true))) return;
   D.tx = []; D.recs = []; save(); renderMain(); toast('已清除');
 }
@@ -507,5 +532,100 @@ function welcome() {
       <li><b>🎯</b> 在「預算」設定每月預算，快超過時會提醒你。</li>
       <li><b>💾</b> 資料只存在這支手機，記得偶爾到「設定 → 備份資料」存一份。</li></ul>`,
     buttons: [{ label: '開始記帳', value: true, cls: 'primary' }]
+  });
+}
+
+/* ============ 帳本：切換與管理 ============ */
+function bookPending(b) { return b.tx.filter(t => t.pending).length; }
+function bookChip(cls) {
+  const other = D.books.some(b => b.id !== D.bk.id && bookPending(b));
+  return `<button class="book-chip ${cls || ''}" data-a="book-pick" aria-label="切換帳本">${esc(D.bk.icon)} ${esc(D.bk.name)} <span class="bc-arrow">▾</span>${other ? '<i class="bc-dot" aria-label="其他帳本有待確認項目"></i>' : ''}</button>`;
+}
+function afterSwitch(msg) {
+  S.pendAll = false; S.ssel = '';
+  renderAll();
+  if (msg) toast(msg);
+}
+async function pickBook() {
+  const items = D.books.map(b => {
+    const p = bookPending(b);
+    return { value: b.id, icon: b.icon, label: b.name, sub: b.tx.length + ' 筆紀錄' + (p ? `，${p} 筆待確認` : '') };
+  }).concat([{ value: '__add', icon: '＋', label: '新增帳本' }, { value: '__manage', icon: '📚', label: '管理帳本' }]);
+  const v = await pickSheet('切換帳本', items, D.bk.id);
+  if (!v) return;
+  if (v === '__add') { addBook(); return; }
+  if (v === '__manage') { openBookManager(); return; }
+  if (v !== D.bk.id) { switchBook(v); afterSwitch('已切換到「' + esc(D.bk.name) + '」'); }
+}
+function bookForm(b, isNew) {
+  let icon = b ? b.icon : '📒';
+  const BOOK_EMOJIS = ['📒', '📕', '📗', '📘', '📙', '👤', '👩', '👨', '👵', '👴', '👧', '👦', '👨‍👩‍👧', '🏠', '🏢', '💼', '🧹', '✈️', '🎓', '🐶', '🚗', '🛒', '💰', '❤️'].concat(EMOJIS.filter(e => !['📒'].includes(e)));
+  return modal({
+    title: isNew ? '新增帳本' : '修改帳本',
+    html: `<label class="fl">帳本名稱<input class="inp" id="bk-name" maxlength="20" value="${b ? esc(b.name) : ''}" placeholder="例如：太太、爸媽、公司"></label>
+      <div class="fl">圖示</div><div class="emoji-grid">${[...new Set(BOOK_EMOJIS)].map(e => `<button class="${e === icon ? 'on' : ''}" data-emo="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+      ${isNew ? `<label class="switch-row"><span>分類和付款方式沿用「${esc(D.bk.name)}」<small>不勾的話，用 App 預設的分類和付款方式</small></span><input type="checkbox" id="bk-copy" checked></label>` : ''}`,
+    buttons: (!isNew && D.books.length > 1 ? [{ label: '刪除', value: 'delete', cls: 'danger-t' }] : []).concat([{ label: '取消', value: null }, {
+      label: isNew ? '新增' : '儲存', cls: 'primary', value: el => {
+        const name = el.querySelector('#bk-name').value.trim();
+        if (!name) { toast('請輸入帳本名稱', 'warn'); return undefined; }
+        if (D.books.some(x => x.name === name && (!b || x.id !== b.id))) { toast('已經有同名的帳本了', 'warn'); return undefined; }
+        return { name, icon, copy: isNew ? el.querySelector('#bk-copy').checked : false };
+      }
+    }]),
+    mount: el => {
+      el.querySelector('.emoji-grid').addEventListener('click', e => {
+        const x = e.target.closest('[data-emo]'); if (!x) return;
+        icon = x.dataset.emo; el.querySelectorAll('[data-emo]').forEach(y => y.classList.toggle('on', y === x));
+      });
+      if (isNew) setTimeout(() => { const i = el.querySelector('#bk-name'); if (i) i.focus(); }, 200);
+    }
+  });
+}
+async function addBook(listLayer) {
+  const r = await bookForm(null, true);
+  if (!r) return;
+  const b = newBook(r.name, r.icon, r.copy ? D.bk : null);
+  if (!r.copy) b.id = uid();
+  ROOT.books.push(b); ROOT.cur = b.id; save();
+  if (listLayer) listLayer.render();
+  afterSwitch('已新增「' + esc(b.name) + '」，現在記的帳都會記在這本');
+}
+async function deleteBook(b) {
+  const n = b.tx.length;
+  if (!(await confirmBox(`刪除「${esc(b.name)}」？<br>這本帳本的 <b>${n}</b> 筆紀錄、固定收支、分類和預算都會一起刪除，其他帳本不受影響。<br>建議先到「設定 → 備份資料」存一份。`, '繼續', true, '刪除帳本'))) return false;
+  if (n && !(await confirmBox(`真的要刪除「${esc(b.name)}」和裡面的 ${n} 筆紀錄嗎？這個動作無法復原。`, '刪除帳本', true))) return false;
+  ROOT.books = ROOT.books.filter(x => x.id !== b.id);
+  if (ROOT.cur === b.id) ROOT.cur = ROOT.books[0].id;
+  save(); return true;
+}
+function openBookManager() {
+  pushScreen({
+    title: '管理帳本',
+    onClose: () => renderMain(),
+    body: () => `<p class="muted small pad-x">每本帳本的紀錄、分類、付款方式、預算和固定收支都是分開的。點一下可以改名、換圖示或刪除；用箭頭調整順序。</p>
+      <div class="mlist">${D.books.map((b, i) => `<div class="mrow">
+        <button class="mr-main" data-bk="edit" data-id="${b.id}"><span class="ic">${esc(b.icon)}</span>
+          <span class="mr-name">${esc(b.name)}${b.id === D.bk.id ? '<small class="cur-tag">目前使用中</small>' : ''}<small>${b.tx.length} 筆紀錄${bookPending(b) ? '，' + bookPending(b) + ' 筆待確認' : ''}</small></span></button>
+        <button class="icon-btn" data-bk="up" data-id="${b.id}" ${i === 0 ? 'disabled' : ''} aria-label="上移">${ICON.up}</button>
+        <button class="icon-btn" data-bk="down" data-id="${b.id}" ${i === D.books.length - 1 ? 'disabled' : ''} aria-label="下移">${ICON.down}</button>
+      </div>`).join('')}</div>
+      <div class="pad"><button class="btn primary big" data-bk="add">＋ 新增帳本</button></div>`,
+    mount: (el, L) => {
+      el.addEventListener('click', async e => {
+        const x = e.target.closest('[data-bk]'); if (!x) return;
+        const list = ROOT.books, i = list.findIndex(b => b.id === x.dataset.id);
+        if (x.dataset.bk === 'add') { addBook(L); return; }
+        if (x.dataset.bk === 'up' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; save(); L.render(); return; }
+        if (x.dataset.bk === 'down' && i >= 0 && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; save(); L.render(); return; }
+        if (x.dataset.bk === 'edit' && i >= 0) {
+          const b = list[i];
+          const r = await bookForm(b, false);
+          if (!r) return;
+          if (r === 'delete') { if (await deleteBook(b)) { L.render(); afterSwitch('已刪除「' + esc(b.name) + '」'); } return; }
+          b.name = r.name; b.icon = r.icon; save(); L.render(); renderMain();
+        }
+      });
+    }
   });
 }

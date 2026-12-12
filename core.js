@@ -93,34 +93,59 @@ const DEF_CUR = [
 ];
 const EMOJIS = ('🍱🍜🍔☕🧋🍰🍪🥬🍎🥩🛒🛍️👕👟💄🎁🧧👨‍👩‍👧👶👵🐶🏥💊🦷🏛️🧾📄🧹🏠🔧🛋️💡💧🔥📶📱💻📺🎮🎬📚✏️🎓🚇🚌🚕🚗⛽🅿️🛵🚲✈️🏨🧳🎢⛰️🏖️💇💈🏋️⚽🎤🎵🎨🙏💼💰📈🏦💵💳🎫🪙💹🧑‍💼📦❤️⭐').match(/(\p{Extended_Pictographic}(️)?(‍\p{Extended_Pictographic}(️)?)*)/gu);
 
-function defaults() {
+/* ============ 預設資料（多帳本：每本帳本各自有分類、付款方式、預算、固定收支） ============ */
+function defaultCats() {
+  return DEF_OUT.map(c => ({ id: c[0], name: c[1], icon: c[2], type: 'out', hide: false }))
+    .concat(DEF_IN.map(c => ({ id: c[0], name: c[1], icon: c[2], type: 'in', hide: false })));
+}
+function defaultPays() { return DEF_PAY.map(p => ({ id: p[0], name: p[1], icon: p[2], hide: false })); }
+function newBook(name, icon, copyFrom) {
   return {
-    v: 1,
-    tx: [],
-    cats: DEF_OUT.map(c => ({ id: c[0], name: c[1], icon: c[2], type: 'out', hide: false }))
-      .concat(DEF_IN.map(c => ({ id: c[0], name: c[1], icon: c[2], type: 'in', hide: false }))),
-    pays: DEF_PAY.map(p => ({ id: p[0], name: p[1], icon: p[2], hide: false })),
+    id: copyFrom ? uid() : 'main', name: name || '我的帳本', icon: icon || '📒',
+    tx: [], recs: [],
+    cats: copyFrom ? JSON.parse(JSON.stringify(copyFrom.cats)) : defaultCats(),
+    pays: copyFrom ? JSON.parse(JSON.stringify(copyFrom.pays)) : defaultPays(),
+    budget: { total: 0, cats: {}, alert: 80 }, lastCat: {}, lastPay: 'cash'
+  };
+}
+function defaults() {
+  const b = newBook();
+  return {
+    v: 2, books: [b], cur: b.id,
     curs: DEF_CUR.map(c => ({ code: c[0], name: c[1], sym: c[2], rate: null })),
-    recs: [],
-    budget: { total: 0, cats: {}, alert: 80 },
-    set: { font: 1, theme: 'auto', lock: false, pinHash: '', pinSalt: '', pinLen: 4, pinHint: '', lastCur: 'TWD', lastCurTs: 0, lastCat: {}, lastPay: 'cash' }
+    set: { font: 1, theme: 'auto', lock: false, pinHash: '', pinSalt: '', pinLen: 4, pinHint: '', lastCur: 'TWD', lastCurTs: 0 }
   };
 }
 
 /* ============ 資料存取 ============ */
-let D = null;
+// ROOT：存檔的完整資料；D：目前帳本的「檢視」，D.tx / D.cats … 會自動指向目前這本帳本
+let ROOT = null;
+function curBook() { return ROOT.books.find(b => b.id === ROOT.cur) || ROOT.books[0]; }
+const D = {};
+for (const k of ['tx', 'cats', 'pays', 'recs', 'budget']) Object.defineProperty(D, k, { get: () => curBook()[k], set: v => { curBook()[k] = v; } });
+for (const k of ['curs', 'set', 'books']) Object.defineProperty(D, k, { get: () => ROOT[k], set: v => { ROOT[k] = v; } });
+Object.defineProperty(D, 'bk', { get: () => curBook() });
+function switchBook(id) { if (ROOT.books.some(b => b.id === id)) { ROOT.cur = id; save(); } }
+
 function loadRaw() {
   try { return BR ? BR.loadData() : (localStorage.getItem('ledger') || ''); } catch (e) { return ''; }
+}
+// 舊版（單一帳本）資料 → 新版
+function upgrade(d) {
+  if (Array.isArray(d.books)) return d;
+  const set = d.set && typeof d.set === 'object' ? d.set : {};
+  return {
+    v: 2, cur: 'main', curs: d.curs, set,
+    books: [{ id: 'main', name: '我的帳本', icon: '📒', tx: d.tx, cats: d.cats, pays: d.pays, recs: d.recs, budget: d.budget, lastCat: set.lastCat, lastPay: set.lastPay }]
+  };
 }
 function normalize(d) {
   const def = defaults();
   if (!d || typeof d !== 'object' || Array.isArray(d)) return def;
-  for (const k of Object.keys(def)) if (d[k] == null) d[k] = def[k];
-  if (typeof d.set !== 'object' || Array.isArray(d.set)) d.set = def.set;
-  if (typeof d.budget !== 'object' || Array.isArray(d.budget)) d.budget = def.budget;
+  d = upgrade(d);
+  if (typeof d.set !== 'object' || !d.set || Array.isArray(d.set)) d.set = def.set;
   for (const k of Object.keys(def.set)) if (d.set[k] == null) d.set[k] = def.set[k];
-  for (const k of Object.keys(def.budget)) if (d.budget[k] == null) d.budget[k] = def.budget[k];
-  return sanitizeData(d, def);
+  return sanitizeRoot(d, def);
 }
 
 /* ============ 資料安全檢查：讀取或還原備份時，把不合格式的內容清掉 ============ */
@@ -132,56 +157,33 @@ function cleanIcon(v, fallback) {
   return s || fallback;
 }
 function cleanNum(v) { const n = Number(v); return isFinite(n) ? n : 0; }
-function sanitizeData(d, def) {
-  const remap = {};   // 不安全的 id → 新 id
-  const fixId = (id, used) => {
-    let v = String(id == null ? '' : id);
-    if (!SAFE_ID.test(v) || used.has(v)) { const n = uid(); remap[v] = n; v = n; }
-    used.add(v); return v;
+function idFixer() {
+  const remap = {};
+  return {
+    fix(id, used) {
+      let v = String(id == null ? '' : id);
+      if (!SAFE_ID.test(v) || used.has(v)) { const n = uid(); remap[v] = n; v = n; }
+      used.add(v); return v;
+    },
+    ref(v) { const s = String(v == null ? '' : v); return remap[s] || (SAFE_ID.test(s) ? s : ''); }
   };
-  const ref = v => { const s = String(v == null ? '' : v); return remap[s] || (SAFE_ID.test(s) ? s : ''); };
-  // 分類
-  let used = new Set();
-  d.cats = (Array.isArray(d.cats) ? d.cats : def.cats).filter(c => c && typeof c === 'object').map(c => ({
-    id: fixId(c.id, used), name: cleanText(c.name, 30) || '未命名', icon: cleanIcon(c.icon, '📦'),
-    type: c.type === 'in' ? 'in' : 'out', hide: !!c.hide
-  }));
-  if (!d.cats.some(c => c.type === 'out')) d.cats = d.cats.concat(def.cats.filter(c => c.type === 'out'));
-  if (!d.cats.some(c => c.type === 'in')) d.cats = d.cats.concat(def.cats.filter(c => c.type === 'in'));
-  // 付款方式
-  used = new Set();
-  d.pays = (Array.isArray(d.pays) ? d.pays : def.pays).filter(p => p && typeof p === 'object').map(p => ({
-    id: fixId(p.id, used), name: cleanText(p.name, 30) || '未命名', icon: cleanIcon(p.icon, '💳'), hide: !!p.hide
-  }));
-  // 幣別
+}
+function sanitizeRoot(d, def) {
+  // 幣別（全部帳本共用）
   const codes = new Set();
   d.curs = (Array.isArray(d.curs) ? d.curs : def.curs).filter(c => c && /^[A-Z]{2,5}$/.test(String(c.code)) && c.code !== 'TWD' && !codes.has(c.code) && codes.add(c.code))
     .map(c => ({ code: c.code, name: cleanText(c.name, 20) || c.code, sym: cleanIcon(c.sym, c.code).slice(0, 4), rate: cleanNum(c.rate) > 0 ? cleanNum(c.rate) : null, custom: !!c.custom }));
   const curOk = c => c === 'TWD' || codes.has(c) ? c : 'TWD';
-  // 固定收支
-  used = new Set();
-  d.recs = (Array.isArray(d.recs) ? d.recs : []).filter(r => r && typeof r === 'object' && DATE_RE.test(r.start)).map(r => {
-    const unit = r.unit === 'week' ? 'week' : 'month';
-    const every = unit === 'week' ? ([1, 2].includes(+r.every) ? +r.every : 1) : ([1, 2, 3, 6, 12].includes(+r.every) ? +r.every : 1);
-    const day = unit === 'week' ? clamp(Math.floor(cleanNum(r.day)), 0, 6) : clamp(Math.floor(cleanNum(r.day)) || 1, 1, 31);
-    return {
-      id: fixId(r.id, used), type: r.type === 'in' ? 'in' : 'out', name: cleanText(r.name, 30), amt: Math.max(0, cleanNum(r.amt)),
-      cur: curOk(r.cur), cat: ref(r.cat), pay: ref(r.pay), unit, every, day, start: r.start, end: DATE_RE.test(r.end) ? r.end : '',
-      confirm: !!r.confirm, on: r.on !== false, last: DATE_RE.test(r.last) ? r.last : ''
-    };
+  // 帳本
+  const F = idFixer(), used = new Set();
+  d.books = (Array.isArray(d.books) ? d.books : []).filter(b => b && typeof b === 'object').slice(0, 50).map(b => {
+    const id = F.fix(b.id, used);
+    return sanitizeBook(Object.assign({}, b, { id, name: cleanText(b.name, 20) || '帳本', icon: cleanIcon(b.icon, '📒') }), curOk);
   });
-  // 記帳紀錄
-  used = new Set();
-  d.tx = (Array.isArray(d.tx) ? d.tx : []).filter(t => t && typeof t === 'object' && DATE_RE.test(t.date)).map(t => ({
-    id: fixId(t.id, used), type: t.type === 'in' ? 'in' : 'out', date: t.date, amt: r2(Math.abs(cleanNum(t.amt))),
-    cat: ref(t.cat), pay: ref(t.pay), note: cleanText(t.note, 80), cur: curOk(t.cur), orig: Math.abs(cleanNum(t.orig != null ? t.orig : t.amt)),
-    rate: cleanNum(t.rate) || 1, rec: t.rec ? (ref(t.rec) || 'x') : null, pending: !!t.pending, ts: cleanNum(t.ts)
-  }));
-  // 預算
-  const bc = {};
-  if (d.budget.cats && typeof d.budget.cats === 'object') for (const k of Object.keys(d.budget.cats)) { const n = cleanNum(d.budget.cats[k]); const kk = ref(k); if (kk && n > 0) bc[kk] = n; }
-  d.budget = { total: Math.max(0, cleanNum(d.budget.total)), cats: bc, alert: [70, 80, 90].includes(+d.budget.alert) ? +d.budget.alert : 80 };
-  // 設定
+  if (!d.books.length) d.books = def.books;
+  d.cur = F.ref(d.cur);
+  if (!d.books.some(b => b.id === d.cur)) d.cur = d.books[0].id;
+  // 設定（全部帳本共用）
   const s = d.set;
   s.font = [0.9, 1, 1.15, 1.3, 1.5].includes(+s.font) ? +s.font : 1;
   s.theme = ['auto', 'light', 'dark'].includes(s.theme) ? s.theme : 'auto';
@@ -190,18 +192,65 @@ function sanitizeData(d, def) {
   s.pinHint = cleanText(s.pinHint, 40);
   s.pinSalt = cleanText(s.pinSalt, 40);
   s.lastCur = curOk(s.lastCur);
-  s.lastPay = ref(s.lastPay);
-  const lc = {}; if (s.lastCat && typeof s.lastCat === 'object') for (const k of ['in', 'out']) { const v = ref(s.lastCat[k]); if (v) lc[k] = v; }
-  s.lastCat = lc;
+  s.lastCurTs = cleanNum(s.lastCurTs);
+  delete s.lastCat; delete s.lastPay;
+  d.v = 2;
   return d;
+}
+function sanitizeBook(b, curOk) {
+  const F = idFixer();
+  let used = new Set();
+  const out = { id: b.id, name: b.name, icon: b.icon };
+  // 分類
+  out.cats = (Array.isArray(b.cats) ? b.cats : defaultCats()).filter(c => c && typeof c === 'object').map(c => ({
+    id: F.fix(c.id, used), name: cleanText(c.name, 30) || '未命名', icon: cleanIcon(c.icon, '📦'),
+    type: c.type === 'in' ? 'in' : 'out', hide: !!c.hide
+  }));
+  const dc = defaultCats();
+  if (!out.cats.some(c => c.type === 'out')) out.cats = out.cats.concat(dc.filter(c => c.type === 'out' && !used.has(c.id)));
+  if (!out.cats.some(c => c.type === 'in')) out.cats = out.cats.concat(dc.filter(c => c.type === 'in' && !used.has(c.id)));
+  // 付款方式
+  used = new Set();
+  out.pays = (Array.isArray(b.pays) ? b.pays : defaultPays()).filter(p => p && typeof p === 'object').map(p => ({
+    id: F.fix(p.id, used), name: cleanText(p.name, 30) || '未命名', icon: cleanIcon(p.icon, '💳'), hide: !!p.hide
+  }));
+  // 固定收支
+  used = new Set();
+  out.recs = (Array.isArray(b.recs) ? b.recs : []).filter(r => r && typeof r === 'object' && DATE_RE.test(r.start)).map(r => {
+    const unit = r.unit === 'week' ? 'week' : 'month';
+    const every = unit === 'week' ? ([1, 2].includes(+r.every) ? +r.every : 1) : ([1, 2, 3, 6, 12].includes(+r.every) ? +r.every : 1);
+    const day = unit === 'week' ? clamp(Math.floor(cleanNum(r.day)), 0, 6) : clamp(Math.floor(cleanNum(r.day)) || 1, 1, 31);
+    return {
+      id: F.fix(r.id, used), type: r.type === 'in' ? 'in' : 'out', name: cleanText(r.name, 30), amt: Math.max(0, cleanNum(r.amt)),
+      cur: curOk(r.cur), cat: F.ref(r.cat), pay: F.ref(r.pay), unit, every, day, start: r.start, end: DATE_RE.test(r.end) ? r.end : '',
+      confirm: !!r.confirm, on: r.on !== false, last: DATE_RE.test(r.last) ? r.last : ''
+    };
+  });
+  // 記帳紀錄
+  used = new Set();
+  out.tx = (Array.isArray(b.tx) ? b.tx : []).filter(t => t && typeof t === 'object' && DATE_RE.test(t.date)).map(t => ({
+    id: F.fix(t.id, used), type: t.type === 'in' ? 'in' : 'out', date: t.date, amt: r2(Math.abs(cleanNum(t.amt))),
+    cat: F.ref(t.cat), pay: F.ref(t.pay), note: cleanText(t.note, 80), cur: curOk(t.cur), orig: Math.abs(cleanNum(t.orig != null ? t.orig : t.amt)),
+    rate: cleanNum(t.rate) || 1, rec: t.rec ? (F.ref(t.rec) || 'x') : null, pending: !!t.pending, ts: cleanNum(t.ts)
+  }));
+  // 預算
+  const bg = b.budget && typeof b.budget === 'object' ? b.budget : {};
+  const bc = {};
+  if (bg.cats && typeof bg.cats === 'object') for (const k of Object.keys(bg.cats)) { const n = cleanNum(bg.cats[k]); const kk = F.ref(k); if (kk && n > 0) bc[kk] = n; }
+  out.budget = { total: Math.max(0, cleanNum(bg.total)), cats: bc, alert: [70, 80, 90].includes(+bg.alert) ? +bg.alert : 80 };
+  // 上次用的分類／付款方式
+  out.lastPay = F.ref(b.lastPay) || 'cash';
+  const lc = {}; if (b.lastCat && typeof b.lastCat === 'object') for (const k of ['in', 'out']) { const v = F.ref(b.lastCat[k]); if (v) lc[k] = v; }
+  out.lastCat = lc;
+  return out;
 }
 function loadData() {
   const raw = loadRaw();
-  if (!raw) { D = defaults(); return; }
-  try { D = normalize(JSON.parse(raw)); } catch (e) { D = defaults(); }
+  if (!raw) { ROOT = defaults(); return; }
+  try { ROOT = normalize(JSON.parse(raw)); } catch (e) { ROOT = defaults(); }
 }
 function save() {
-  const s = JSON.stringify(D);
+  const s = JSON.stringify(ROOT);
   try {
     if (BR) { if (!BR.saveData(s)) toast('儲存失敗，請確認手機儲存空間', 'crit'); }
     else {
@@ -250,7 +299,7 @@ async function listSnapshots() {
     const out = [];
     for (const k of keys) {
       const v = await idbReq('readonly', st => st.get(k));
-      let count = null; try { count = JSON.parse(v).tx.length; } catch (e) { }
+      let count = null; try { count = countTx(JSON.parse(v)); } catch (e) { }
       out.push({ name: k, label: k.slice(5).replace(/-/g, '/') + ' 開始記帳前的資料', count });
     }
     return out;
@@ -344,17 +393,18 @@ function countBackfill(r) {      // 預覽：今天以前會補記幾筆
 }
 function runRecurring() {
   const t = today(); let n = 0;
-  for (const r of D.recs) {
+  for (const bk of ROOT.books) for (const r of bk.recs) {
     if (!r.on) continue;
     for (let g = 0; g < 500; g++) {
       const nx = nextOcc(r, r.last || '');
       if (!nx || nx > t || (r.end && nx > r.end)) break;
-      D.tx.push(recToTx(r, nx)); r.last = nx; n++;
+      bk.tx.push(recToTx(r, nx)); r.last = nx; n++;
     }
   }
   if (n) save();
   return n;
 }
+function countTx(d) { return Array.isArray(d.books) ? d.books.reduce((a, b) => a + (Array.isArray(b.tx) ? b.tx.length : 0), 0) : (Array.isArray(d.tx) ? d.tx.length : 0); }
 function pendingList() { return sortTx(D.tx.filter(t => t.pending)).reverse(); }
 
 /* ============ 預算 ============ */

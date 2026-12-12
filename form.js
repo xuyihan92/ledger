@@ -18,15 +18,15 @@ function openEntry(tx, preset) {
   const isNew = !tx;
   const f = tx ? Object.assign({}, tx, { expr: String(tx.cur && tx.cur !== 'TWD' ? tx.orig : tx.amt) }) : {
     id: null, type: (preset && preset.type) || 'out', expr: '', cur: defaultCur(), rate: null, cat: null,
-    pay: D.set.lastPay || 'cash', date: (preset && preset.date) || today(), note: ''
+    pay: D.bk.lastPay || 'cash', date: (preset && preset.date) || today(), note: ''
   };
   if (tx && tx.pending && tx.cur !== 'TWD' && !tx.rate) f.rate = (curOf(tx.cur) || {}).rate || null;
   if (!f.cur) f.cur = 'TWD';
-  if (!f.cat || (catOf(f.cat).type !== f.type)) f.cat = (D.set.lastCat || {})[f.type] && catsOfType(f.type).some(c => c.id === D.set.lastCat[f.type]) ? D.set.lastCat[f.type] : firstCat(f.type);
+  if (!f.cat || (catOf(f.cat).type !== f.type)) f.cat = (D.bk.lastCat || {})[f.type] && catsOfType(f.type).some(c => c.id === D.bk.lastCat[f.type]) ? D.bk.lastCat[f.type] : firstCat(f.type);
   if (f.cur !== 'TWD' && !f.rate) { const c = curOf(f.cur); f.rate = c && c.rate ? c.rate : null; }
   if (!payOf(f.pay) && f.pay) f.pay = '';
 
-  const title = tx && tx.pending ? '確認固定收支' : isNew ? '記一筆' : '編輯紀錄';
+  const title = tx && tx.pending ? '確認固定收支' : isNew ? (D.books.length > 1 ? '記到「' + D.bk.name + '」' : '記一筆') : '編輯紀錄';
   const L = pushScreen({
     title, static: true, cls: 'entry-screen',
     right: () => seg('e-type', [['out', '支出'], ['in', '收入']], f.type, 'seg-sm en-seg') + (isNew ? '' : `<button class="icon-btn" data-e="delete" aria-label="刪除">${ICON.trash}</button>`),
@@ -133,7 +133,7 @@ function openEntry(tx, preset) {
           if (f.type === b.dataset.v) return;
           f.type = b.dataset.v;
           el.querySelectorAll('[data-a=e-type]').forEach(x => x.classList.toggle('on', x.dataset.v === f.type));
-          const lc = (D.set.lastCat || {})[f.type];
+          const lc = (D.bk.lastCat || {})[f.type];
           f.cat = lc && catsOfType(f.type).some(c => c.id === lc) ? lc : firstCat(f.type);
           drawCats(); return;
         }
@@ -193,8 +193,8 @@ function saveEntry(f, isNew, old, el) {
   };
   const i = D.tx.findIndex(t => t.id === rec.id);
   if (i >= 0) D.tx[i] = rec; else D.tx.push(rec);
-  D.set.lastCat = D.set.lastCat || {}; D.set.lastCat[f.type] = f.cat;
-  if (f.pay) D.set.lastPay = f.pay;
+  D.bk.lastCat = D.bk.lastCat || {}; D.bk.lastCat[f.type] = f.cat;
+  if (f.pay) D.bk.lastPay = f.pay;
   if (isNew) { D.set.lastCur = f.cur; D.set.lastCurTs = Date.now(); }
   save();
   closeLayer();
